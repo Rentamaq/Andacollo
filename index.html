@@ -250,6 +250,22 @@
   .sync.tema{background:rgba(255,255,255,.12)}
   @media print{html[data-tema=oscuro]{color-scheme:light}}
   @media print{nav,.acciones,.filtros,.btn{display:none!important} body{background:#fff} .vista{display:block!important}}
+  /* Descarga para uso sin conexión */
+  .head-off{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-left:auto}
+  .head-off .btn{padding:9px 16px;font-size:14px;white-space:nowrap}
+  .head-off small{font-size:12px;color:var(--gris-2);font-weight:600}
+  .head-off small.ok{color:#2E7D32}
+  @media (max-width:600px){.head-off{align-items:stretch;width:100%;margin-left:0}.head-off small{text-align:center}}
+  .off-pasos{list-style:none;margin:0 0 12px;padding:0}
+  .off-pasos li{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--borde)}
+  .off-pasos li:last-child{border-bottom:0}
+  .off-pasos .ic{width:22px;flex-shrink:0;text-align:center}
+  .off-pasos .det{display:block;font-size:12.5px;color:var(--gris-2)}
+  .off-barra{height:10px;background:var(--gris-claro);border:1px solid var(--borde);border-radius:6px;overflow:hidden;margin:4px 0 12px}
+  .off-barra>div{height:100%;width:0;background:var(--naranjo);transition:width .3s}
+  .off-res{background:var(--naranjo-claro);border-left:4px solid var(--naranjo);border-radius:6px;padding:10px 12px;font-size:14px;display:none}
+  html[data-tema=oscuro] .off-res{background:#2A2E34}
+  @media print{.head-off{display:none!important}}
 </style>
 </head>
 <body>
@@ -259,6 +275,10 @@
     <div class="head-tit">
       <h1 id="tituloForm"></h1>
       <p id="subtituloForm"></p>
+    </div>
+    <div class="head-off">
+      <button class="btn" id="btnOffline" type="button" title="Guarda la app y los datos de todos los equipos en este dispositivo para usarlos sin señal">⬇ Descargar para usar sin conexión</button>
+      <small id="offEstado"></small>
     </div>
   </div>
 </header>
@@ -516,6 +536,21 @@
     <div class="dlg-f"><a class="btn sec" id="visorDesc" download>Descargar</a><button class="btn" value="ok">Cerrar</button></div>
   </form>
 </dialog>
+<dialog id="dlgOffline">
+  <form method="dialog">
+    <div class="dlg-h">⬇ Descargar para usar sin conexión</div>
+    <div class="dlg-b" style="display:block">
+      <p class="sub" style="margin-top:0">Guarda en este dispositivo la aplicación completa y los datos actuales de todos los equipos (inspecciones, hallazgos y registros) para poder consultarlos y seguir registrando sin señal.</p>
+      <div class="off-barra"><div id="offBarra"></div></div>
+      <ul class="off-pasos" id="offPasos"></ul>
+      <div class="off-res" id="offRes"></div>
+    </div>
+    <div class="dlg-f">
+      <button class="btn sec" type="button" id="offCopia" disabled title="Archivo .html con la app y los datos, para abrir en un computador sin internet">💾 Guardar copia (archivo HTML)</button>
+      <button class="btn" value="ok" id="offCerrar">Cerrar</button>
+    </div>
+  </form>
+</dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -611,7 +646,22 @@ const hoy = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezon
 const fmt = d => d ? d.split("-").reverse().join("-") : "";
 
 let DB = {registros:[], hallazgos:[], seq:0};
-function cargar(){ try{ const r = localStorage.getItem(KEY); if(r) DB = JSON.parse(r); }catch(e){} }
+function cargar(){ try{ const r = localStorage.getItem(KEY); if(r) DB = JSON.parse(r); }catch(e){} cargarCopia(); }
+// Copia HTML descargada con "Guardar copia": trae los datos de todos los equipos al momento de la descarga.
+function cargarCopia(){
+  const S=window.RM_COPIA; if(!S || !S.db) return;
+  try{
+    const k=KEY+"_copia", previa=localStorage.getItem(k)||"";
+    if(previa >= S.fecha) return;   // esta copia ya se cargó (o una más nueva)
+    const d=S.db, porId=(a,b)=>{ const m=new Map((a||[]).map(x=>[x.id,x])); (b||[]).forEach(x=>{ if(x && x.id && !m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; };
+    DB.registros=porId(DB.registros, d.registros);
+    DB.hallazgos=porId(d.hallazgos, DB.hallazgos);          // la copia manda en el estado de los hallazgos
+    if(Array.isArray(d.inspecciones)) DB.inspecciones=porId(d.inspecciones, DB.inspecciones);
+    DB.seq=Math.max(DB.seq||0, d.seq||0);
+    localStorage.setItem(KEY, JSON.stringify(DB)); localStorage.setItem(k, S.fecha);
+    if(S.ulth) localStorage.setItem(KEY+"_ulth", S.ulth);
+  }catch(e){}
+}
 function guardar(){ try{ localStorage.setItem(KEY, JSON.stringify(DB)); }catch(e){ toast("No se pudo guardar en el navegador. Use “Respaldar datos”."); } }
 function toast(m){ const t=$("#toast"); t.textContent=m; t.style.display="block"; clearTimeout(t._t); t._t=setTimeout(()=>t.style.display="none",3200); }
 
@@ -1857,6 +1907,99 @@ $("#btnReenviar").onclick = ()=>{
   sincronizar();
 };
 
+/* ---------- Descargar todo para usar sin conexión ---------- */
+const KOFF = KEY+"_offline";
+const ARCH_APP = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
+function pintarOffline(){
+  const el=$("#offEstado"); if(!el) return; const u=ls.get(KOFF);
+  if(window.RM_COPIA){ el.className="ok"; el.textContent="Copia sin conexión del "+new Date(window.RM_COPIA.fecha).toLocaleString("es-CL"); return; }
+  el.className=u?"ok":""; el.textContent = u ? "✓ Listo sin conexión · "+new Date(u).toLocaleString("es-CL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "Aún no descargado en este dispositivo";
+}
+const OFF_PASOS=[["app","Guardar la aplicación en el dispositivo"],["env","Enviar lo pendiente de este equipo"],["datos","Traer inspecciones y hallazgos de todos los equipos"],["alm","Proteger el almacenamiento del navegador"]];
+function offPaso(id,estado,det){
+  const ic={run:"⏳",ok:"✅",warn:"⚠️",err:"❌",wait:"○"}[estado]||"○", li=$("#off_"+id);
+  if(li){ li.querySelector(".ic").textContent=ic; li.querySelector(".det").textContent=det||""; }
+  const n=OFF_PASOS.filter(([k])=>{ const t=$("#off_"+k+" .ic").textContent; return t!=="○" && t!=="⏳"; }).length;
+  $("#offBarra").style.width=Math.round(n/OFF_PASOS.length*100)+"%";
+}
+const esperar=(ms)=>new Promise(r=>setTimeout(r,ms));
+async function conTiempo(p,ms){ return Promise.race([p, esperar(ms).then(()=>{ throw new Error("Tiempo agotado"); })]); }
+let OFF_CORRIENDO=false;
+async function descargarOffline(){
+  if(OFF_CORRIENDO) return; OFF_CORRIENDO=true;
+  $("#offPasos").innerHTML=OFF_PASOS.map(([k,t])=>`<li id="off_${k}"><span class="ic">○</span><span><b>${esc(t)}</b><span class="det"></span></span></li>`).join("");
+  $("#offRes").style.display="none"; $("#offCopia").disabled=true; $("#offBarra").style.width="0";
+  const on=navigator.onLine; let fallas=0;
+
+  // 1) La app completa queda en la caché del service worker.
+  offPaso("app","run","Descargando archivos…");
+  try{
+    if(window.RM_COPIA || location.protocol==="file:") offPaso("app","ok","Esta copia ya funciona sin conexión (archivo local).");
+    else if(!("serviceWorker" in navigator) || !("caches" in window)) { offPaso("app","warn","Este navegador no permite guardar la app. Use “Guardar copia (archivo HTML)”."); fallas++; }
+    else{
+      if(!navigator.serviceWorker.controller) await navigator.serviceWorker.register("sw.js");
+      await conTiempo(navigator.serviceWorker.ready, 15000);
+      if(on){ for(const f of ARCH_APP){ try{ await fetch(f,{cache:"reload"}); }catch(e){} } await esperar(400); }
+      let ok=0; for(const f of ARCH_APP){ if(await caches.match(new URL(f,location.href).href)) ok++; }
+      if(ok===ARCH_APP.length) offPaso("app","ok",`${ok} archivos guardados (formulario, seguimiento, dashboard, registros).`);
+      else { offPaso("app", ok?"warn":"err", on?`Se guardaron ${ok} de ${ARCH_APP.length} archivos. Intente de nuevo.`:"Sin señal: conéctese y vuelva a descargar."); fallas++; }
+    }
+  }catch(e){ offPaso("app","err","No se pudo guardar la app: "+(e.message||e)); fallas++; }
+
+  // 2) Lo pendiente de este equipo se envía primero, para que los datos traídos estén completos.
+  offPaso("env","run","Enviando…");
+  if(!COLA.length) offPaso("env","ok","No hay nada pendiente.");
+  else if(!on || !urlScript()){ offPaso("env","warn",`${COLA.length} pendiente(s) quedan guardados y se enviarán al volver la señal.`); }
+  else { try{ await conTiempo(sincronizar(),60000); }catch(e){}
+    if(COLA.length){ offPaso("env","warn",`Quedan ${COLA.length} por enviar (se reintentará automáticamente).`); } else offPaso("env","ok","Todo enviado."); }
+
+  // 3) Datos de todos los equipos.
+  offPaso("datos","run","Consultando Google Drive…");
+  if(!on || !urlScript()){ offPaso("datos","warn","Sin señal: se usarán los últimos datos guardados en este dispositivo."); fallas++; }
+  else{
+    const antes=ls.get(KEY+"_ulth");
+    try{ for(let i=0;TRAYENDO && i<60;i++) await esperar(500); await conTiempo(traerHallazgos(),30000); }catch(e){}
+    if(ls.get(KEY+"_ulth")!==antes) offPaso("datos","ok","Datos actualizados.");
+    else { offPaso("datos","err","No hubo respuesta de Google Drive. Intente de nuevo en unos minutos."); fallas++; }
+  }
+  // Las fotos de este dispositivo ya están guardadas; las de otros equipos se ven con su enlace a Drive (requieren señal).
+
+  // 4) Almacenamiento persistente (evita que el navegador borre los datos por falta de espacio).
+  offPaso("alm","run","");
+  try{
+    let p=false, est=null;
+    if(navigator.storage){ if(navigator.storage.persist) p=await navigator.storage.persist(); if(navigator.storage.estimate) est=await navigator.storage.estimate(); }
+    const mb=est&&est.usage?` · ${(est.usage/1048576).toFixed(1)} MB usados`:"";
+    offPaso("alm", p?"ok":"warn", (p?"El navegador no borrará estos datos":"El navegador podría liberar espacio si el equipo se llena; no borre los datos de navegación")+mb+".");
+  }catch(e){ offPaso("alm","warn","No se pudo confirmar."); }
+
+  const nIns=(DB.inspecciones||[]).length||DB.registros.length, nH=DB.hallazgos.length, nP=DB.hallazgos.filter(h=>h.estado!=="CERRADO").length;
+  const r=$("#offRes"); r.style.display="block";
+  r.innerHTML = (fallas? "<b>⚠️ Descarga incompleta.</b> Revise los pasos marcados y vuelva a intentar con señal.<br>" : "<b>✅ Listo. Puede usar la app sin conexión en este dispositivo.</b><br>")
+    + `Disponible sin señal: <b>${nIns}</b> inspecciones · <b>${nH}</b> hallazgos (<b>${nP}</b> sin cerrar) · <b>${DB.registros.length}</b> formularios de este equipo.<br>`
+    + `<span class="sub">Abra la app desde el ícono instalado o desde este mismo enlace. Lo que registre sin señal se enviará solo al volver la conexión.</span>`;
+  if(!fallas){ ls.set(KOFF,new Date().toISOString()); }
+  $("#offCopia").disabled=false; $("#offBarra").style.width="100%";
+  pintarOffline(); render(); OFF_CORRIENDO=false;
+}
+// Copia en un solo archivo HTML (app + datos de todos los equipos) para abrir en un computador sin internet.
+async function guardarCopiaHTML(){
+  let html="";
+  try{ const r=await fetch("./index.html"); if(r.ok) html=await r.text(); }catch(e){}
+  if(!html || !html.includes("</head>")){ toast("No se pudo preparar la copia en este modo. Use la app publicada."); return; }
+  const TAG="<scr"+"ipt id=\"rmCopia\">", FIN="</scr"+"ipt>";   // partido para que este mismo código no coincida
+  html=html.replace(new RegExp(TAG+"[\\s\\S]*?"+FIN+"\\n?"),"");
+  const snap={fecha:new Date().toISOString(), ulth:ls.get(KEY+"_ulth")||"", db:{registros:DB.registros, hallazgos:DB.hallazgos, inspecciones:DB.inspecciones||[], seq:DB.seq||0}};
+  const js=TAG+"window.RM_COPIA="+JSON.stringify(snap).replace(/</g,"\\u003c").replace(/\u2028/g,"\\u2028").replace(/\u2029/g,"\\u2029")+";"+FIN+"\n";
+  html=html.replace("</head>", js+"</head>");
+  const a=document.createElement("a"), url=URL.createObjectURL(new Blob([html],{type:"text/html"}));
+  a.href=url; a.download=`Liderazgo_Visible_offline_${hoy()}.html`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+  toast("Copia guardada. Ábrala con doble clic en el computador, aunque no haya internet.");
+}
+$("#btnOffline").onclick=()=>{ $("#dlgOffline").showModal(); descargarOffline(); };
+$("#offCopia").onclick=guardarCopiaHTML;
+
 if(ADMIN) document.body.classList.add("admin");
 function pintarTema(){ const o=document.documentElement.getAttribute("data-tema")==="oscuro";
   $("#btnTema").textContent=o?"☀️ Claro":"🌙 Oscuro";
@@ -1865,7 +2008,7 @@ $("#btnTema").addEventListener("click",()=>{ const o=document.documentElement.ge
   if(o) document.documentElement.setAttribute("data-tema","oscuro"); else document.documentElement.removeAttribute("data-tema");
   try{ localStorage.setItem("rm_tema",o?"oscuro":"claro"); }catch(e){} pintarTema(); });
 pintarTema();
-cargar(); construir(); reiniciarOtros(); render(); pintarSync(); pintarActualiz(); ciclo();
+cargar(); construir(); reiniciarOtros(); render(); pintarSync(); pintarActualiz(); pintarOffline(); ciclo();
 if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
