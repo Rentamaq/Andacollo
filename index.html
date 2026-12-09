@@ -217,7 +217,7 @@
   .lvc-ley{font-size:12px;color:#5E5E5E;margin-top:8px;display:flex;gap:14px;flex-wrap:wrap} .lvc-ley i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
   .pz-otros{font-size:12.5px;color:#5E5E5E;margin-top:6px;line-height:1.4}
   .otro-det{margin-top:10px;font-size:13px} .otro-det summary{cursor:pointer;font-weight:700;color:var(--naranjo-osc)} .otro-det h4{margin:10px 0 4px;font-size:13px} .otro-det ul{margin:0;padding-left:18px} .otro-det li{margin:3px 0} .otro-det em{color:#7A7A7A;font-style:normal}
-  .kpi.gest{border-left-color:#1565C0}.kpi.gest b{color:#1565C0}.kpi.cal{border-left-color:#6A1B9A}.kpi.cal b{color:#6A1B9A}
+  .kpi.gest{border-left-color:#1565C0}.kpi.gest b{color:#1565C0}
   @media (max-width:420px){ .db-grid{grid-template-columns:1fr} .pz{justify-content:center} }
   .btn-del{background:#fff;border:1px solid var(--rojo);color:var(--rojo);border-radius:6px;padding:3px 9px;cursor:pointer;font-size:13px}
   .btn-del:hover{background:var(--rojo-claro)}
@@ -1444,25 +1444,6 @@ function barrasCierre(S){
     <div class="lvc-ley"><span><i style="background:#2E7D32"></i>Cerrados</span><span><i style="background:#F7D9B4"></i>Abiertos (levantados sin cerrar)</span></div>
     <div class="pz-tot">Total: ${C} cerrados de ${T} hallazgos (${T?Math.round(C/T*100):0}%)</div>`;
 }
-// Calendario de visitas a terreno de líderes (hoja "Programa" de CALENDARIO_TERRENO_LIDERES_NOV_2026_v2). Actualizar cada mes.
-const CAL_LIDERES={"archivo":"CALENDARIO_TERRENO_LIDERES_NOV_2026_v2","desde":"2026-11-11","hasta":"2026-11-30","areas":{"MI":"Mina","PL":"Planta","IZ":"Izaje","DR":"Depósito de Relaves","PM":"Proyectos","P":"Proyectos"},"lideres":[{"nombre":"Manuel Navarro","dias":{"2026-11-11":"IZ","2026-11-12":"IZ","2026-11-30":"IZ"}},{"nombre":"Daniel Yáñez","dias":{"2026-11-11":"PL","2026-11-12":"PL","2026-11-16":"PL","2026-11-17":"PL","2026-11-18":"PL","2026-11-19":"PL"}},{"nombre":"Rodrigo Valez","dias":{"2026-11-23":"PL","2026-11-24":"PL"}},{"nombre":"Gabriela Bonilla","dias":{"2026-11-11":"DR","2026-11-12":"DR","2026-11-13":"DR","2026-11-16":"DR","2026-11-17":"DR","2026-11-18":"DR","2026-11-19":"MI","2026-11-23":"MI","2026-11-24":"DR","2026-11-25":"MI","2026-11-26":"DR","2026-11-27":"MI","2026-11-30":"DR"}},{"nombre":"Nicolas Aviles","dias":{"2026-11-11":"DR","2026-11-18":"IZ","2026-11-25":"PM"}},{"nombre":"Veronica Nuñez","dias":{"2026-11-13":"PL","2026-11-14":"MI","2026-11-15":"IZ","2026-11-25":"PL","2026-11-26":"PL","2026-11-27":"PL","2026-11-28":"PM","2026-11-29":"DR"}},{"nombre":"Christian Gaete","dias":{"2026-11-13":"IZ","2026-11-14":"PL","2026-11-15":"MI","2026-11-16":"IZ","2026-11-24":"IZ","2026-11-25":"IZ","2026-11-26":"IZ","2026-11-27":"DR","2026-11-28":"IZ","2026-11-29":"MI"}},{"nombre":"David Trigo","dias":{"2026-11-17":"IZ","2026-11-19":"IZ","2026-11-20":"PL","2026-11-21":"DR","2026-11-22":"PM","2026-11-23":"IZ"}}]};
-const DIAS_SEM=["D","L","M","X","J","V","S"];
-const claveLider=s=>normNom(s).split(" ").slice(0,2).join(" ");
-function cumplimientoCalendario(I,fa,fd,fh,HOY){
-  const C=CAL_LIDERES, d0=[C.desde,fd].filter(Boolean).sort().pop(), d1=[C.hasta,fh].filter(Boolean).sort()[0], F=[];
-  for(let d=new Date(d0+"T12:00:00"); d.toISOString().slice(0,10)<=d1; d.setDate(d.getDate()+1)) F.push(d.toISOString().slice(0,10));
-  const filas=C.lideres.map(l=>{ const k=claveLider(l.nombre), mios=I.filter(x=>claveLider(x.verificador)===k);
-    const dias=F.map(d=>{ let cod=l.dias[d]||""; if(cod&&fa&&C.areas[cod]!==fa) cod=""; const hechos=mios.filter(x=>x.fecha===d);
-      let e=""; if(cod) e=d<HOY?(hechos.length?"ok":"no"):d===HOY?(hechos.length?"ok":"hoy"):"fut"; else if(hechos.length&&d<=HOY) e="extra";
-      return {d,cod,e,n:hechos.length,areas:[...new Set(hechos.map(x=>x.area))]}; });
-    // un levantamiento en un día no programado compensa un día programado sin inspección (el más antiguo primero)
-    const ext=dias.filter(x=>x.e==="extra"); dias.filter(x=>x.e==="no").forEach(x=>{ const c=ext.find(z=>!z.usado); if(c){ c.usado=true; x.e="comp"; x.compPor=c.d; } });
-    const comp=dias.filter(x=>x.e==="comp").length, ok=dias.filter(x=>x.e==="ok").length+comp, no=dias.filter(x=>x.e==="no").length, prog=ok+no;
-    return {nombre:l.nombre,dias,ok,no,comp,prog,hoy:dias.some(x=>x.e==="hoy"),extra:dias.filter(x=>x.e==="extra").length,pct:prog?ok/prog:null,cumple:prog?no===0:null,
-      fallas:dias.filter(x=>x.e==="no")}; }).filter(f=>f.dias.some(x=>x.cod)||f.extra);
-  const ok=filas.reduce((a,f)=>a+f.ok,0), prog=filas.reduce((a,f)=>a+f.prog,0);
-  return {F,filas,ok,prog,pct:prog?ok/prog:null};
-}
 // "Otro hallazgo · Categoría": agrupa por categoría para explicar a qué se deben
 function otrosHallazgos(H){ const m=new Map(); H.filter(h=>/^otro hallazgo/i.test(String(h.pregunta||""))).forEach(h=>{ const c=String(h.pregunta).split("·")[1]?.trim()||"Sin categoría"; if(!m.has(c)) m.set(c,[]); m.get(c).push(h); });
   return [...m.entries()].map(([cat,L])=>({cat,L})).sort((a,b)=>b.L.length-a.L.length); }
@@ -1514,12 +1495,10 @@ function renderDash(){
   const pcts=I.map(x=>x.pct).filter(p=>p!==null&&p!==""&&!isNaN(p));
   const pcum=pcts.length?Math.round(pcts.reduce((a,b)=>a+ +b,0)/pcts.length*100)+"%":"—";
   const E=est(H), cerr=H.filter(h=>h.estado==="CERRADO"), aTiempo=cerr.filter(h=>!h.plazo||!h.fechaCierre||h.fechaCierre<=h.plazo).length;
-  const CK=cumplimientoCalendario(I,fa,fd,fh,HOY);
   const KP=[
     ["insp",I.length,"Inspecciones (levantamientos)"],["",new Set(I.map(x=>normNom(x.lider)).filter(Boolean)).size,"Supervisores evaluados"],
     ["",pcum,"% cumplimiento promedio"],["",H.length,"Hallazgos totales"],["pend",E.p+E.g+E.v,"Pendientes (abiertos)"],["gest",E.gt,"En gestión"],["crit",E.v,"Vencidos"],
-    ["cerr",E.c,"Cerrados"],["cerr",pctCierre(H),"% de cierre"],["",cerr.length?Math.round(aTiempo/cerr.length*100)+"%":"—","Cierres dentro del plazo"],
-    ["cal",CK.pct==null?"—":Math.round(CK.pct*100)+"%",`Cumplimiento calendario líderes (${CK.ok}/${CK.prog})`]
+    ["cerr",E.c,"Cerrados"],["cerr",pctCierre(H),"% de cierre"],["",cerr.length?Math.round(aTiempo/cerr.length*100)+"%":"—","Cierres dentro del plazo"]
   ];
   $("#dbKpis").innerHTML=KP.map(([c,v,l])=>`<div class="kpi ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
   // colores fijos por persona (misma persona = mismo color en todos los gráficos)
@@ -1547,7 +1526,7 @@ function renderDash(){
   GR.forEach(([id,,sel,S,u])=>{ $(sel).innerHTML=id==="cierrePer"?tortaCierre(S):torta(S,u); });
   const OT=otrosHallazgos(H);
   if(OT.length) $("#pzTop").innerHTML+=`<details class="otro-det"><summary>¿A qué se deben los "Otro hallazgo"? (${OT.reduce((a,g)=>a+g.L.length,0)})</summary>${OT.map(g=>`<h4>${esc(g.cat)} (${g.L.length})</h4><ul>${g.L.map(h=>`<li>${esc(h.comentario||"(sin comentario)")} <em>· ${esc(h.area)} · ${esc(estadoTxt(h))}</em></li>`).join("")}</ul>`).join("")}</details>`;
-  ULTDASH={I,H,E,KP,GR,fa,fd,fh,HOY,venc,aTiempo,cerr,OT,CK};
+  ULTDASH={I,H,E,KP,GR,fa,fd,fh,HOY,venc,aTiempo,cerr,OT};
   const u=ls.get(KEY+"_ulth"); $("#dbInfo").textContent = u ? `Datos de todos los equipos · actualizado ${new Date(u).toLocaleString("es-CL")}` : "Datos de este equipo (se actualizan con conexión).";
 }
 /* ---------- exportar dashboard a Excel (.xlsx, sin librerías) ---------- */
