@@ -366,7 +366,7 @@
 
   <!-- ================= HALLAZGOS ================= -->
   <section id="v-hall" class="vista">
-    <h2 class="subtit">Hallazgos</h2>
+    <h2 class="subtit">Hallazgos<span id="kLider" style="color:var(--naranjo-osc)"></span></h2>
     <div class="kpis">
       <div class="kpi"><b id="kTotal">0</b><span>Hallazgos totales</span></div>
       <div class="kpi pend"><b id="kPend">0</b><span>PENDIENTES</span></div>
@@ -381,6 +381,9 @@
         </label>
         <label class="campo">Prioridad
           <select id="fPrio"><option value="">Todas</option><option>Crítica</option><option>Alta</option><option>Mejora</option></select>
+        </label>
+        <label class="campo">Líder (levantado por)
+          <select id="fLider"><option value="">Todos</option></select>
         </label>
         <label class="campo">Buscar
           <input type="text" id="fTexto" placeholder="Pregunta, comentario, supervisor, responsable…">
@@ -1066,7 +1069,7 @@ $("#pinOk").addEventListener("click", async e=>{
 /* ---------- seguimiento ---------- */
 function enlaces(txt,et){ const L=String(txt||"").split(/\n/).filter(s=>/^https:\/\//.test(s.trim()));
   return L.length ? "<div>"+L.map((u,i)=>`<a class="enl" href="${esc(u.trim())}" target="_blank" rel="noopener">📎 ${et} ${i+1}</a>`).join("")+"</div>" : ""; }
-["#fEstado","#fPrio","#fTexto"].forEach(s=>$(s).addEventListener("input", renderHall));
+["#fEstado","#fPrio","#fLider","#fTexto"].forEach(s=>$(s).addEventListener("input", renderHall));
 function listaInspecciones(){
   const m=new Map();
   (DB.inspecciones||[]).forEach(x=>m.set(x.id,{...x}));
@@ -1222,11 +1225,19 @@ document.addEventListener("keydown", e=>{ if(e.key==="Escape") hfCerrar(); });
 document.addEventListener("scroll", e=>{ if(HF_ABIERTO && !(e.target.closest&&e.target.closest("#hfPop")) && !document.activeElement?.closest?.("#hfPop")) hfCerrar(); }, true);
 function renderHall(){
   renderInsp();
-  const H=DB.hallazgos, fe=$("#fEstado").value, fp=$("#fPrio").value, ft=$("#fTexto").value.toLowerCase();
+  const H0=DB.hallazgos, fe=$("#fEstado").value, fp=$("#fPrio").value, ft=$("#fTexto").value.toLowerCase();
+  $("#badgePend").textContent=H0.filter(h=>h.estado==="PENDIENTE").length;
+  // filtro por líder (quien levantó el hallazgo): el selector muestra cuántos pendientes tiene cada uno
+  const lk=n=>String(n||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim().toLowerCase();
+  const lids=new Map(); H0.forEach(h=>{ const k=lk(h.verificador); if(!k) return; if(!lids.has(k)) lids.set(k,{n:String(h.verificador).replace(/\s+/g," ").trim(),t:0,p:0}); const o=lids.get(k); o.t++; if(h.estado!=="CERRADO") o.p++; });
+  const selL=$("#fLider"); let fl=selL.value; if(fl&&!lids.has(fl)) fl="";
+  selL.innerHTML='<option value="">Todos</option>'+[...lids.entries()].sort((a,b)=>a[1].n.localeCompare(b[1].n,"es")).map(([k,o])=>`<option value="${esc(k)}">${esc(o.n)} · ${o.p} pendiente${o.p===1?"":"s"} de ${o.t}</option>`).join("");
+  selL.value=fl;
+  const H=fl?H0.filter(h=>lk(h.verificador)===fl):H0;
   const pend=H.filter(h=>h.estado==="PENDIENTE");
   $("#kTotal").textContent=H.length; $("#kPend").textContent=pend.length;
-  $("#kCerr").textContent=H.length-pend.length; $("#kCrit").textContent=pend.filter(h=>h.prioridad==="Crítica").length;
-  $("#badgePend").textContent=pend.length;
+  $("#kCerr").textContent=H.filter(h=>h.estado==="CERRADO").length; $("#kCrit").textContent=pend.filter(h=>h.prioridad==="Crítica").length;
+  $("#kLider").textContent=fl?` · ${lids.get(fl).n}`:"";
   let L=H.filter(h=>(!FILTRO_INSP||h.registro===FILTRO_INSP)&&(!fe||estadoTxt(h)===fe)&&(!fp||h.prioridad===fp)&&
     (!ft||[h.pregunta,h.comentario,h.responsable,h.area,h.lider,h.id].join(" ").toLowerCase().includes(ft)))
     .sort((a,b)=>(a.estado===b.estado?0:a.estado==="PENDIENTE"?-1:1)||b.id.localeCompare(a.id));
@@ -1304,7 +1315,7 @@ async function verReporte(id){
 document.addEventListener("click", e=>{
   const b=e.target.closest("[data-rep],[data-ir-hall],#btnQuitarInsp"); if(!b) return;
   if(b.id==="btnQuitarInsp"){ FILTRO_INSP=""; renderHall(); return; }
-  if(b.dataset.irHall){ FILTRO_INSP=b.dataset.irHall; $("#fEstado").value=""; $("#fPrio").value=""; $("#fTexto").value=""; renderHall();
+  if(b.dataset.irHall){ FILTRO_INSP=b.dataset.irHall; $("#fEstado").value=""; $("#fPrio").value=""; $("#fLider").value=""; $("#fTexto").value=""; renderHall();
     if($("#dlgDet").open) $("#dlgDet").close();
     activarTab(document.querySelector('.tab[data-vista="v-hall"]'));
     $("#chipInsp").scrollIntoView({behavior:"smooth",block:"start"}); return; }
