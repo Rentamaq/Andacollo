@@ -282,7 +282,8 @@
 <nav>
   <div class="tabs">
     <button class="tab activa" data-vista="v-form">Formulario</button>
-    <button class="tab" data-vista="v-seg">Seguimiento de hallazgos <span class="badge" id="badgePend">0</span></button>
+    <button class="tab" data-vista="v-seg">Inspecciones</button>
+    <button class="tab" data-vista="v-hall">Hallazgos <span class="badge" id="badgePend">0</span></button>
     <button class="tab" data-vista="v-dash">📊 Dashboard</button>
     <button class="tab" data-vista="v-reg">🔒 Registros</button>
   </div>
@@ -361,7 +362,11 @@
         </table>
       </div>
     </div>
-    <h2 class="subtit" style="margin-top:22px">Hallazgos</h2>
+  </section>
+
+  <!-- ================= HALLAZGOS ================= -->
+  <section id="v-hall" class="vista">
+    <h2 class="subtit">Hallazgos</h2>
     <div class="kpis">
       <div class="kpi"><b id="kTotal">0</b><span>Hallazgos totales</span></div>
       <div class="kpi pend"><b id="kPend">0</b><span>PENDIENTES</span></div>
@@ -1037,7 +1042,7 @@ async function sha256(txt){ const b=await crypto.subtle.digest("SHA-256", new Te
 function activarTab(t){
   document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("activa", x===t));
   document.querySelectorAll(".vista").forEach(v=>v.classList.toggle("activa", v.id===t.dataset.vista));
-  if(t.dataset.vista==="v-seg") traerHallazgos();
+  if(t.dataset.vista==="v-seg"||t.dataset.vista==="v-hall") traerHallazgos();
   if(t.dataset.vista==="v-dash"){ renderDash(); traerHallazgos(); }
 }
 document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{
@@ -1300,6 +1305,8 @@ document.addEventListener("click", e=>{
   const b=e.target.closest("[data-rep],[data-ir-hall],#btnQuitarInsp"); if(!b) return;
   if(b.id==="btnQuitarInsp"){ FILTRO_INSP=""; renderHall(); return; }
   if(b.dataset.irHall){ FILTRO_INSP=b.dataset.irHall; $("#fEstado").value=""; $("#fPrio").value=""; $("#fTexto").value=""; renderHall();
+    if($("#dlgDet").open) $("#dlgDet").close();
+    activarTab(document.querySelector('.tab[data-vista="v-hall"]'));
     $("#chipInsp").scrollIntoView({behavior:"smooth",block:"start"}); return; }
   verReporte(b.dataset.rep);
 });
