@@ -821,6 +821,7 @@ function jsonp(url){
   });
 }
 let TRAYENDO=false;
+const KREENV = KEY+"_reenvio_planilla_nueva_2026_12_28";
 async function traerHallazgos(){
   if(TRAYENDO || !urlScript() || !navigator.onLine) return;
   TRAYENDO=true;
@@ -841,6 +842,18 @@ async function traerHallazgos(){
         d.inspecciones.forEach(x=>{ if(!("trabajador" in x) || x.trabajador || enCola.has(x.id)) return;
           const r=DB.registros.find(y=>y.id===x.id); if(r && r.datos && r.datos.trabajador){ COLA.push({tipo:"registro", id:r.id}); rec++; } });
         if(rec){ guardarCola(); setTimeout(sincronizar, 500); }
+      }
+      // 28-dic-2026: planilla nueva. Una sola vez por equipo, envía las inspecciones y hallazgos que este equipo tiene
+      // y la planilla no (solo los que faltan, para no pisar cambios hechos en otros equipos).
+      if(Array.isArray(d.inspecciones) && !ls.get(KREENV)){
+        const elim=new Set(d.eliminados||[]), enS=new Set(d.inspecciones.map(x=>String(x.id))), hS=new Set(d.hallazgos.map(x=>String(x.id)));
+        const enC=new Set(COLA.map(c=>c.tipo+"|"+c.id)); let nr=0, nh=0;
+        DB.registros.forEach(r=>{ if(!r.id || enS.has(String(r.id)) || elim.has(r.id) || enC.has("registro|"+r.id)) return;
+          (r.respuestas||[]).forEach(x=>(x.evid||[]).forEach(v=>encolar("evidencia",v.id))); encolar("registro",r.id); nr++; });
+        DB.hallazgos.forEach(h=>{ if(!h.id || hS.has(String(h.id)) || elim.has(h.id) || pend.has(h.id)) return;
+          (h.evid||[]).concat(h.evidCierre||[]).forEach(v=>encolar("evidencia",v.id)); encolar("hallazgo",h.id); nh++; });
+        ls.set(KREENV, new Date().toISOString());
+        if(nr||nh){ toast(`Enviando a Drive ${nr} inspección(es) y ${nh} hallazgo(s) de este equipo que faltaban en la planilla.`); setTimeout(sincronizar, 500); }
       }
       COLA.filter(c=>c.tipo==="editarRegistro").forEach(aplicarEdicion);
       if(Array.isArray(d.eliminados) && d.eliminados.length){ if(quitarLocal(new Set(d.eliminados))) cambio=true; }
