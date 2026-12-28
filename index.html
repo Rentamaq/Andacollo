@@ -750,12 +750,15 @@ document.addEventListener("change", async e=>{
 });
 
 /* ---------- sincronización con Google Drive (cola offline) ---------- */
-const URL_SCRIPT_DEF = "https://script.google.com/macros/s/AKfycbzK0Wy3jhVMH-AWAlj8frfdUBYp5ApQ3CRA_OmEq8vdSP3YQAme5xLQaE4QGhWmAp9u/exec";   // URL /exec del Apps Script (también se puede pegar en la pestaña Registros)
+const URL_SCRIPT_DEF = "https://script.google.com/macros/s/AKfycbzwTxNA86NrJpGH9wRw6mSFcA3Hpyv5o6GdUeJd1bcPCAhHRu5Ac5IQRgFCY2uzjwfvIw/exec";   // URL /exec del Apps Script (también se puede pegar en la pestaña Registros)
 const KCOLA = KEY+"_cola", KURL = KEY+"_url", KDEV = KEY+"_dispositivo", KULT = KEY+"_ultimo";
 const ls = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
 let COLA = []; try{ COLA = JSON.parse(ls.get(KCOLA)||"[]"); }catch(e){}
 let DISP = ls.get(KDEV); if(!DISP){ DISP = Math.random().toString(36).slice(2,6).toUpperCase(); ls.set(KDEV,DISP); }
 let SYNC = {corriendo:false, error:""};
+// 28-dic-2026: la planilla original se eliminó; los equipos que tenían guardada la URL anterior pasan solos a la nueva
+const URL_SCRIPT_ANTIGUAS = ["https://script.google.com/macros/s/AKfycbzK0Wy3jhVMH-AWAlj8frfdUBYp5ApQ3CRA_OmEq8vdSP3YQAme5xLQaE4QGhWmAp9u/exec"];
+try{ const g=(ls.get(KURL)||"").trim(); if(g && URL_SCRIPT_ANTIGUAS.includes(g)) ls.set(KURL, URL_SCRIPT_DEF); }catch(e){}
 const urlScript = () => (ls.get(KURL) || URL_SCRIPT_DEF || "").trim();
 function guardarCola(){ ls.set(KCOLA, JSON.stringify(COLA)); pintarSync(); }
 function encolar(tipo,id){ if(tipo==="hallazgo" && COLA.some(c=>c.tipo===tipo && c.id===id)) return; COLA.push({tipo,id}); guardarCola(); }
