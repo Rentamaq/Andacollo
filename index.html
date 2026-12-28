@@ -755,7 +755,7 @@ const KCOLA = KEY+"_cola", KURL = KEY+"_url", KDEV = KEY+"_dispositivo", KULT = 
 const ls = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
 let COLA = []; try{ COLA = JSON.parse(ls.get(KCOLA)||"[]"); }catch(e){}
 let DISP = ls.get(KDEV); if(!DISP){ DISP = Math.random().toString(36).slice(2,6).toUpperCase(); ls.set(KDEV,DISP); }
-let SYNC = {corriendo:false, error:""};
+let SYNC = {corriendo:false, error:"", faltan:0};
 // 28-dic-2026: la planilla original se eliminó; los equipos que tenían guardada la URL anterior pasan solos a la nueva
 const URL_SCRIPT_ANTIGUAS = ["https://script.google.com/macros/s/AKfycbzK0Wy3jhVMH-AWAlj8frfdUBYp5ApQ3CRA_OmEq8vdSP3YQAme5xLQaE4QGhWmAp9u/exec"];
 try{ const g=(ls.get(KURL)||"").trim(); if(g && URL_SCRIPT_ANTIGUAS.includes(g)) ls.set(KURL, URL_SCRIPT_DEF); }catch(e){}
@@ -805,6 +805,7 @@ function pintarSync(){
   else if(!on){ cls="off"; txt = n ? `Sin señal · ${n} por enviar` : "Sin señal · todo guardado"; }
   else if(SYNC.error){ cls="off"; txt = n ? `Error de conexión · ${n} por enviar` : "Error de conexión con Drive"; }
   else if(n){ cls="pend"; txt=`${n} por enviar`; }
+  else if(SYNC.faltan){ cls="pend"; txt=`${SYNC.faltan} sin llegar a Drive · reintentando`; }
   else { cls="ok"; txt="Sincronizado"; }
   p.className="sync "+cls; $("#syncTxt").textContent=txt;
   const d=$("#syncDet"); if(d) d.innerHTML = `<b>Estado:</b> ${esc(txt)} · <b>Dispositivo:</b> ${DISP}`
@@ -821,7 +822,7 @@ function jsonp(url){
   });
 }
 let TRAYENDO=false;
-const KREENV = KEY+"_reenvio_planilla_nueva_2026_12_28";
+const KREENV = KEY+"_reintentos_planilla";
 async function traerHallazgos(){
   if(TRAYENDO || !urlScript() || !navigator.onLine) return;
   TRAYENDO=true;
@@ -843,17 +844,23 @@ async function traerHallazgos(){
           const r=DB.registros.find(y=>y.id===x.id); if(r && r.datos && r.datos.trabajador){ COLA.push({tipo:"registro", id:r.id}); rec++; } });
         if(rec){ guardarCola(); setTimeout(sincronizar, 500); }
       }
-      // 28-dic-2026: planilla nueva. Una sola vez por equipo, envía las inspecciones y hallazgos que este equipo tiene
-      // y la planilla no (solo los que faltan, para no pisar cambios hechos en otros equipos).
-      if(Array.isArray(d.inspecciones) && !ls.get(KREENV)){
+      // 28-dic-2026: planilla nueva y envíos que pudieron perderse (Google no confirma algunos envíos).
+      // En cada actualización se compara lo que tiene este equipo con la planilla: lo que falta se vuelve a enviar
+      // (cada ítem como máximo cada 5 minutos) y el indicador muestra cuántos aún no llegan a Drive.
+      if(Array.isArray(d.inspecciones)){
         const elim=new Set(d.eliminados||[]), enS=new Set(d.inspecciones.map(x=>String(x.id))), hS=new Set(d.hallazgos.map(x=>String(x.id)));
-        const enC=new Set(COLA.map(c=>c.tipo+"|"+c.id)); let nr=0, nh=0;
-        DB.registros.forEach(r=>{ if(!r.id || enS.has(String(r.id)) || elim.has(r.id) || enC.has("registro|"+r.id)) return;
-          (r.respuestas||[]).forEach(x=>(x.evid||[]).forEach(v=>encolar("evidencia",v.id))); encolar("registro",r.id); nr++; });
-        DB.hallazgos.forEach(h=>{ if(!h.id || hS.has(String(h.id)) || elim.has(h.id) || pend.has(h.id)) return;
-          (h.evid||[]).concat(h.evidCierre||[]).forEach(v=>encolar("evidencia",v.id)); encolar("hallazgo",h.id); nh++; });
-        ls.set(KREENV, new Date().toISOString());
-        if(nr||nh){ toast(`Enviando a Drive ${nr} inspección(es) y ${nh} hallazgo(s) de este equipo que faltaban en la planilla.`); setTimeout(sincronizar, 500); }
+        const enC=new Set(COLA.map(c=>c.tipo+"|"+c.id)); let reint={}; try{ reint=JSON.parse(ls.get(KREENV)||"{}")||{}; }catch(e){ reint={}; }
+        if(typeof reint!=="object" || Array.isArray(reint)) reint={};
+        const ahora=Date.now(), espera=5*60*1000; let nr=0, nh=0, falt=0;
+        DB.registros.forEach(r=>{ if(!r.id || enS.has(String(r.id)) || elim.has(r.id)) return; falt++;
+          if(enC.has("registro|"+r.id) || (reint["r|"+r.id] && ahora-reint["r|"+r.id]<espera)) return;
+          (r.respuestas||[]).forEach(x=>(x.evid||[]).forEach(v=>encolar("evidencia",v.id))); encolar("registro",r.id); reint["r|"+r.id]=ahora; nr++; });
+        DB.hallazgos.forEach(h=>{ if(!h.id || hS.has(String(h.id)) || elim.has(h.id)) return; falt++;
+          if(pend.has(h.id) || (reint["h|"+h.id] && ahora-reint["h|"+h.id]<espera)) return;
+          (h.evid||[]).concat(h.evidCierre||[]).forEach(v=>encolar("evidencia",v.id)); encolar("hallazgo",h.id); reint["h|"+h.id]=ahora; nh++; });
+        ls.set(KREENV, JSON.stringify(reint)); SYNC.faltan=falt;
+        if(nr||nh){ toast(`Enviando a Drive ${nr} inspección(es) y ${nh} hallazgo(s) de este equipo que no están en la planilla.`); setTimeout(sincronizar, 500); }
+        pintarSync();
       }
       COLA.filter(c=>c.tipo==="editarRegistro").forEach(aplicarEdicion);
       if(Array.isArray(d.eliminados) && d.eliminados.length){ if(quitarLocal(new Set(d.eliminados))) cambio=true; }
